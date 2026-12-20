@@ -10507,6 +10507,14 @@ pub(crate) fn generate_pr_description(
     (default_title, default_body)
 }
 
+fn agent_commit_message(subject: &str, co_author: &str) -> String {
+    if co_author.is_empty() {
+        subject.to_owned()
+    } else {
+        format!("{subject}\n\nCo-Authored-By: {co_author}")
+    }
+}
+
 /// Create a PR with provided title and body, return (pr_number, pr_url)
 fn create_pr_with_content(
     task: &Task,
@@ -10528,11 +10536,7 @@ fn create_pr_with_content(
 
     // Commit if there are staged changes
     if has_changes {
-        let commit_msg = format!(
-            "{}\n\nCo-Authored-By: {}",
-            pr_title,
-            agent_ops.co_author_string()
-        );
+        let commit_msg = agent_commit_message(pr_title, agent_ops.co_author_string());
         git_ops.commit(worktree_path, &commit_msg)?;
     }
 
@@ -10568,10 +10572,8 @@ fn push_changes_to_existing_pr(
 
     // Commit if there are staged changes
     if has_changes {
-        let commit_msg = format!(
-            "Address review comments\n\nCo-Authored-By: {}",
-            agent_ops.co_author_string()
-        );
+        let commit_msg =
+            agent_commit_message("Address review comments", agent_ops.co_author_string());
         git_ops.commit(worktree_path, &commit_msg)?;
     }
 
@@ -12010,7 +12012,7 @@ fn resolve_skill_command(
         };
     let expanded = expanded.replace("{phase}", &cycle.to_string());
     let expanded = expanded.replace("{task_id}", task_id);
-    skills::transform_plugin_command(&expanded, agent_name)
+    skills::transform_plugin_command_with_task(&expanded, agent_name, task_content)
 }
 
 /// Spawn a background thread that optionally switches agent, waits for readiness,

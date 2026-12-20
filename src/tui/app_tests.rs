@@ -341,8 +341,7 @@ fn test_create_pr_with_content_success() {
         .expect_commit()
         .withf(|path: &Path, msg: &str| {
             path == Path::new("/tmp/worktree")
-                && msg.contains("Test PR")
-                && msg.contains("Co-Authored-By")
+                && msg == "Test PR\n\nCo-Authored-By: Claude <claude@anthropic.com>"
         })
         .times(1)
         .returning(|_, _| Ok(()));
@@ -555,7 +554,9 @@ fn test_push_changes_to_existing_pr_success() {
     // Commit message should include "Address review comments"
     mock_git
         .expect_commit()
-        .withf(|_: &Path, msg: &str| msg.contains("Address review comments"))
+        .withf(|_: &Path, msg: &str| {
+            msg == "Address review comments\n\nCo-Authored-By: Claude <claude@anthropic.com>"
+        })
         .returning(|_, _| Ok(()));
 
     // Push without setting upstream (false)
@@ -574,6 +575,31 @@ fn test_push_changes_to_existing_pr_success() {
 
     assert!(result.is_ok());
     assert_eq!(result.unwrap(), "https://github.com/org/repo/pull/99");
+}
+
+#[test]
+#[cfg(feature = "test-mocks")]
+fn rovo_skips_empty_co_author_in_both_commit_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut task = Task::new("Test", "rovo", "project");
+    task.worktree_path = Some(dir.path().to_string_lossy().into_owned());
+    let rovo = agent::CodingAgent::new(agent::get_agent("rovo").unwrap());
+    let mut git = MockGitOperations::new();
+    git.expect_add_all().times(2).returning(|_| Ok(()));
+    git.expect_has_changes().times(2).return_const(true);
+    for subject in ["Test PR", "Address review comments"] {
+        git.expect_commit()
+            .withf(move |_, msg| msg == subject)
+            .times(1)
+            .returning(|_, _| Ok(()));
+    }
+    let mut provider = MockGitProviderOperations::new();
+    provider
+        .expect_create_pr()
+        .once()
+        .returning(|_, _, _, _, _| Ok((1, "https://example.org/pr/1".into())));
+    create_pr_with_content(&task, dir.path(), "Test PR", "Body", &git, &provider, &rovo).unwrap();
+    push_changes_to_existing_pr(&task, &git, &rovo).unwrap();
 }
 
 /// Test pushing when no changes exist
@@ -4350,6 +4376,77 @@ fn expect_echoing_pane(mock: &mut MockTmuxOperations, echoed: &'static str) {
             "composer cleared, message submitted".to_string()
         })
     });
+}
+
+#[test]
+fn rovo_references_deployed_phase_files_with_task_content() {
+    let dir = tempfile::tempdir().unwrap();
+    let plugin = skills::load_bundled_plugin("agtx");
+    write_skills_to_worktree(
+        dir.path().to_str().unwrap(),
+        dir.path(),
+        &plugin,
+        &["rovo"],
+        true,
+    );
+    assert!(!dir.path().join(".rovo").exists());
+    let task = "It's a task\nwith two lines";
+    for (phase, name) in [
+        ("research", "research"),
+        ("planning", "plan"),
+        ("running", "execute"),
+        ("review", "review"),
+    ] {
+        let path = format!(".agtx/skills/agtx-{name}/SKILL.md");
+        assert!(dir.path().join(&path).is_file());
+        let cmd = resolve_skill_command(&plugin, phase, "rovo", task, 1, "abc123", true).unwrap();
+        assert!(cmd.contains(&path));
+        assert_eq!(cmd.contains("abc123"), phase != "review");
+        assert!(cmd.ends_with(task));
+    }
+    assert!(skills::transform_plugin_command("/agtx:../../other", "rovo").is_none());
+}
+
+#[test]
+#[cfg(feature = "test-mocks")]
+fn rovo_pastes_once_including_prompt_only_and_no_skill_fallbacks() {
+    let task = "It's a task\nwith two lines";
+    let plan = concat!(
+        "Follow the instructions in .agtx/skills/agtx-plan/SKILL.md.\n",
+        "Skill argument: abc123\n",
+        "Use this task description instead of calling get_task:\n",
+        "It's a task\nwith two lines",
+    );
+    for (plugin_name, prompt, expected) in [
+        ("agtx", "", plan),
+        ("void", "Only a prompt", "Only a prompt"),
+        ("void", "", "It's a task with two lines"),
+    ] {
+        let plugin = skills::load_bundled_plugin(plugin_name);
+        let cmd = resolve_skill_command(&plugin, "planning", "rovo", task, 1, "abc123", true);
+        let mut mock = MockTmuxOperations::new();
+        mock.expect_paste_text()
+            .withf(move |_, text| text == expected)
+            .once()
+            .returning(|_, _| Ok(()));
+        mock.expect_send_key()
+            .withf(|_, key| key == "Enter")
+            .once()
+            .returning(|_, _| Ok(()));
+        expect_echoing_pane(&mut mock, expected);
+        let tmux: Arc<dyn TmuxOperations> = Arc::new(mock);
+        send_skill_and_prompt(
+            &tmux,
+            "sess:win",
+            &cmd,
+            prompt,
+            &None,
+            task,
+            "rovo",
+            &[],
+            true,
+        );
+    }
 }
 
 #[test]
@@ -14385,6 +14482,7 @@ fn test_deploy_skill_paths_for_every_agent() {
         ("grok", ".grok/skills/agtx-plan/SKILL.md"),
         ("antigravity", ".agents/skills/agtx-plan/SKILL.md"),
         ("opencode", ".opencode/command/agtx-plan.md"),
+        ("rovo", ".agtx/skills/agtx-plan/SKILL.md"),
     ];
     let content = "---\nname: agtx-plan\ndescription: Plan the work\n---\n\nbody\n";
 
@@ -14451,7 +14549,7 @@ fn test_agent_commands_derivation_matches_the_previous_literals() {
         // reports `node` and pi's scoped indicator does the detecting there.
         // `node` itself must never join this list: it is every Ink agent's pane
         // name, and would make any node process read as a live agent.
-        "pi",
+        "pi", "rovo",
         // Not agent binaries, but a Python entry point must not read as "shell".
         "python3", "python",
     ];
@@ -14499,6 +14597,7 @@ fn test_exit_command_per_agent() {
         ("gemini", Some("/quit")),
         ("grok", Some("/quit")),
         ("pi", Some("/quit")),
+        ("rovo", Some("/exit")),
         ("codex", None),
         ("cursor", None),
     ];
@@ -14529,6 +14628,7 @@ fn test_send_strategy_per_agent() {
         ("cursor", SendStrategy::Combined),
         ("antigravity", SendStrategy::Combined),
         ("pi", SendStrategy::Combined),
+        ("rovo", SendStrategy::Combined),
         ("opencode", SendStrategy::OpenCodePicker),
     ];
     for (agent, want) in table {
@@ -14556,6 +14656,7 @@ fn test_clear_context_command_per_agent() {
         ("opencode", None),
         ("grok", None),
         ("copilot", None),
+        ("rovo", None),
     ];
     for (agent, want) in table {
         assert_eq!(

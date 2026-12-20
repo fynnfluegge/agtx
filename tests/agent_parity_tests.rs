@@ -25,6 +25,7 @@ const AGENTS: &[&str] = &[
     "grok",
     "antigravity",
     "pi",
+    "rovo",
 ];
 
 fn agent(name: &str) -> Agent {
@@ -76,6 +77,7 @@ fn interactive_command_parity_without_prompt() {
         // pi has no permission system to bypass; `--approve` is project trust,
         // without which the worktree's own skills are never loaded.
         ("pi", "pi --approve"),
+        ("rovo", "rovo run"),
     ];
     for (name, want) in expected {
         assert_eq!(&agent(name).build_interactive_command(""), want, "{name}");
@@ -104,6 +106,7 @@ fn interactive_command_parity_with_prompt() {
             "agy --dangerously-skip-permissions --mode accept-edits -i 'hi'",
         ),
         ("pi", "pi --approve 'hi'"),
+        ("rovo", "rovo run"),
     ];
     for (name, want) in expected {
         assert_eq!(&agent(name).build_interactive_command("hi"), want, "{name}");
@@ -120,6 +123,10 @@ fn interactive_command_escapes_single_quotes_for_every_agent() {
     // survive as the POSIX '"'"' idiom for every agent, including the fallback.
     for name in AGENTS.iter().copied() {
         let cmd = agent(name).build_interactive_command("it's");
+        if name == "rovo" {
+            assert_eq!(cmd, "rovo run", "Rovo takes prompts only after launch");
+            continue;
+        }
         assert!(
             cmd.ends_with(r#"'it'"'"'s'"#),
             "{name} lost single-quote escaping: {cmd}"
@@ -154,6 +161,7 @@ fn resume_command_parity() {
             "agy --dangerously-skip-permissions --mode accept-edits --continue",
         ),
         ("pi", "pi --approve --continue"),
+        ("rovo", "rovo run --restore"),
     ];
     for (name, want) in expected {
         assert_eq!(&agent(name).build_resume_command(), want, "{name}");
@@ -180,6 +188,7 @@ fn headless_invocation_parity() {
         // `--no-approve`: a one-shot PR description has no use for the repo's
         // own skills or extensions, so it declines them.
         ("pi", "pi", &["--no-approve", "-p"]),
+        ("rovo", "rovo", &["run"]),
     ];
     for (name, bin, flags) in expected {
         let a = agent(name);
@@ -243,7 +252,8 @@ fn prompt_injection_parity() {
     // dialogs, no located trust store, `-i` unchecked. It must stay unverified
     // rather than inherit a neighbour's behaviour — assuming that is what produced
     // the antigravity and cursor dialog bugs in the first place.
-    let unverified = ["copilot"];
+    // Rovo runs positional instructions non-interactively.
+    let unverified = ["copilot", "rovo"];
     for name in unverified {
         assert_eq!(
             agent(name).prompt_injection(),
@@ -277,6 +287,7 @@ fn native_skill_dir_parity() {
         // Vendor-neutral tree, not an agent dotdir.
         ("antigravity", Some((".agents/skills", ""))),
         ("pi", Some((".pi/skills", ""))),
+        ("rovo", None),
     ];
     for (name, want) in expected {
         assert_eq!(agent_native_skill_dir(name), *want, "{name}");
@@ -287,7 +298,10 @@ fn native_skill_dir_parity() {
 #[test]
 fn native_skill_dirs_are_relative_and_contained() {
     for name in AGENTS.iter().copied() {
-        let (base, _) = agent_native_skill_dir(name).unwrap();
+        let Some((base, _)) = agent_native_skill_dir(name) else {
+            assert_eq!(name, "rovo", "unexpected missing skill directory");
+            continue;
+        };
         assert!(!base.starts_with('/'), "{name}: {base} must be relative");
         assert!(!base.contains(".."), "{name}: {base} must stay in-worktree");
     }
@@ -310,6 +324,7 @@ fn skill_filename_parity() {
         ("grok", "plan.md"),
         ("antigravity", "plan.md"),
         ("pi", "plan.md"),
+        ("rovo", "plan.md"),
     ];
     for (name, want) in expected {
         assert_eq!(&skill_dir_to_filename("agtx-plan", name), want, "{name}");
@@ -342,6 +357,7 @@ fn plugin_command_parity() {
         // pi has one `skill:` namespace for every skill, so the plugin's own
         // namespace is folded into the skill name rather than kept as a prefix.
         ("pi", Some("/skill:gsd-plan-phase 1")),
+        ("rovo", None),
     ];
     for (name, want) in expected {
         assert_eq!(
@@ -430,6 +446,7 @@ fn identity_parity() {
             "Earendil's pi coding agent",
             "Pi <noreply@earendil.works>",
         ),
+        ("rovo", "rovo", "Atlassian Rovo CLI", ""),
     ];
     for (name, binary, description, co_author) in expected {
         let a = agent(name);
@@ -489,6 +506,7 @@ fn scan_agent_skills_parity() {
         ("antigravity", &[("/agtx-plan", "Plan the work")]),
         // Same SkillDir layout, but pi types it under its own namespace.
         ("pi", &[("/skill:agtx-plan", "Plan the work")]),
+        ("rovo", &[]),
     ];
     for (name, want) in expected {
         let got = agtx::skills::scan_agent_skills(name, root);

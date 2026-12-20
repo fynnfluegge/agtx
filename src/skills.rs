@@ -153,10 +153,19 @@ pub fn skill_dir_to_filename(skill_dir_name: &str, agent_name: &str) -> String {
 /// - `Dollar` (Codex): slash → dollar, colon → hyphen (`$gsd-plan-phase 1`)
 /// - `PiSkill` (pi): colon → hyphen, then re-namespaced under `skill:`
 ///   (`/skill:gsd-plan-phase 1`)
+/// - `SkillFile` (Rovo): refer to the built-in skill deployed in the worktree
 /// - `None` (Copilot, unknown agents): None — callers fall back to a file-path reference
 ///
 /// Only the first colon is rewritten; arguments may legitimately contain more.
 pub fn transform_plugin_command(canonical_cmd: &str, agent_name: &str) -> Option<String> {
+    transform_plugin_command_with_task(canonical_cmd, agent_name, "")
+}
+
+pub(crate) fn transform_plugin_command_with_task(
+    canonical_cmd: &str,
+    agent_name: &str,
+    task: &str,
+) -> Option<String> {
     match crate::agent::spec(agent_name).map(|s| s.command_syntax) {
         Some(CommandSyntax::Colon) => Some(canonical_cmd.to_string()),
         Some(CommandSyntax::Hyphen) => Some(canonical_cmd.replacen(':', "-", 1)),
@@ -176,6 +185,25 @@ pub fn transform_plugin_command(canonical_cmd: &str, agent_name: &str) -> Option
                 Some(rest) => format!("/skill:{}", rest),
                 None => transformed,
             })
+        }
+        Some(CommandSyntax::SkillFile) => {
+            // Only reference files that agtx deploys. No native commands or
+            // project-local MCP registration are required for this path.
+            let canonical = canonical_cmd.strip_prefix('/')?;
+            let (command, args) = canonical.split_once(' ').unwrap_or((canonical, ""));
+            let (name, _) = BUILTIN_SKILLS
+                .iter()
+                .find(|(name, _)| skill_name_to_command(name) == command)?;
+            let mut text = format!("Follow the instructions in .agtx/skills/{name}/SKILL.md.");
+            if !args.is_empty() {
+                text.push_str(&format!("\nSkill argument: {args}"));
+            }
+            if !task.is_empty() {
+                text.push_str(&format!(
+                    "\nUse this task description instead of calling get_task:\n{task}"
+                ));
+            }
+            Some(text)
         }
         Some(CommandSyntax::None) | None => None,
     }
