@@ -64,6 +64,7 @@
 <a href="https://github.com/google-gemini/gemini-cli"><kbd><img src="docs/logos/gemini.svg" width="18" valign="middle" /> Gemini CLI</kbd></a>
 <a href="https://github.com/github/copilot-cli"><kbd><img src="docs/logos/copilot-dark.svg" width="18" valign="middle" /> Copilot</kbd></a>
 <a href="https://github.com/earendil-works/pi"><kbd><img src="docs/logos/pi-dark.svg" width="18" valign="middle" /> pi</kbd></a>
+<a href="https://community.atlassian.com/forums/discussion/3315222/introducing-rovo-cli-beta"><kbd>Rovo CLI (experimental)</kbd></a>
 - **Parallel Multi-agent task lifecycle**: Configure different agents per workflow phase — e.g. Grok for research, Claude for implementation, Codex for review — with automatic agent switching and context handover.
 - **Multi-project Kanban board**: Manage agent sessions across all projects via a single TUI without leaving your terminal.
 - **Vim-native Keybindings**: Control the board and agent sessions with your Vim-powered muscle memory.
@@ -77,6 +78,10 @@
 > Just need a plain coding-agent session-manager with **full human-in-the-loop control** and **no spec-driven skill execution and orchestration** on advancing tasks?
 >
 > Choose the **`void` plugin** and enjoy agtx as a batteries included multi-agent session-manager.
+
+**Rovo CLI support is experimental.** Run the standalone `rovo` command first and sign in if prompted. Selecting `rovo` in agtx starts `rovo run` and sends the prompt after startup because a positional instruction runs once and exits. Resume uses `rovo run --restore` for the most recent session in the current workspace. Prompt delivery still needs verification in a live Rovo session.
+
+The built-in `agtx` workflow sends the task description and a reference to the phase's `.agtx/skills/<name>/SKILL.md` file. agtx leaves Rovo's MCP servers, hooks and permission prompts to you. Workflows that require native slash commands or the agtx MCP server need separate setup.
 
 ## Quick Start
 

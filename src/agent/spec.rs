@@ -24,6 +24,8 @@ pub enum PromptForm {
     Argv,
     /// Prompt flag: `gemini -i '<text>'`.
     Flag(&'static str),
+    /// A prompt on the command line starts a one-shot run. Type it after startup.
+    AfterReady,
 }
 
 /// How the resume flags combine with [`AgentSpec::base_args`].
@@ -63,6 +65,8 @@ pub enum CommandSyntax {
     /// (`/agtx:plan` → `/skill:agtx-plan`) rather than staying a prefix.
     /// Verified against pi 0.84.3.
     PiSkill,
+    /// Refer to a built-in skill in the worktree, without native slash commands.
+    SkillFile,
     /// No interactive skill invocation; callers fall back to a file-path
     /// reference. Copilot, and any agent agtx has not been taught.
     None,
@@ -238,6 +242,7 @@ pub struct AgentSpec {
     /// `agent`, `antigravity` ships `agy`.
     pub binary: &'static str,
     pub description: &'static str,
+    /// Empty when the agent has no known Git co-author identity.
     pub co_author: &'static str,
     /// Environment variables that carry a provider API key for this agent, most
     /// preferred first.
@@ -912,6 +917,38 @@ pub const AGENT_SPECS: &[AgentSpec] = &[
         // unloaded — so a pane that reaches the dialog is already misconfigured.
         dialogs: &[],
     },
+    AgentSpec {
+        name: "rovo",
+        binary: "rovo",
+        description: "Atlassian Rovo CLI",
+        co_author: "",
+        api_key_env: &[],
+        env: &[],
+        // `rovo run <instruction>` is non-interactive. Keep task sessions open
+        // even when the plugin has no skill command and supplies a raw prompt.
+        base_args: &["run"],
+        prompt_form: PromptForm::AfterReady,
+        launch_prompt_verified: false,
+        // Without an ID this restores the latest session in this workspace.
+        resume: ResumeArgs::Append(&["--restore"]),
+        headless_args: &["run"],
+        skill_dir: None,
+        skill_layout: SkillLayout::SkillDir,
+        skill_scan_dir: None,
+        command_syntax: CommandSyntax::SkillFile,
+        mcp_config: None,
+        hook_config: None,
+        hook_event_source: HookEventSource::Payload,
+        process_names: &["rovo"],
+        active_indicators: &[],
+        scoped_indicators: &[],
+        exit_command: Some("/exit"),
+        label_fg: (24, 104, 219),
+        label_bg: None,
+        send_strategy: SendStrategy::Combined,
+        clear_context_command: None,
+        dialogs: &[],
+    },
     // TODO: investigate CLI usage before enabling
     // aider  — "AI pair programming in your terminal", Aider <noreply@aider.chat>
     // cline  — "AI coding assistant for VS Code",      Cline <noreply@cline.bot>
@@ -982,6 +1019,9 @@ pub fn compose_command(spec: &AgentSpec, args: &[&str], prompt: Option<&str>) ->
     for arg in args {
         out.push(' ');
         out.push_str(arg);
+    }
+    if spec.prompt_form == PromptForm::AfterReady {
+        return out;
     }
     if let Some(prompt) = prompt.filter(|p| !p.is_empty()) {
         if let PromptForm::Flag(flag) = spec.prompt_form {

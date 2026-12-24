@@ -117,6 +117,7 @@ fn main() {
             "prompt_form": match s.prompt_form {
                 spec::PromptForm::Argv => Value::String("argv".into()),
                 spec::PromptForm::Flag(f) => Value::String(format!("flag:{f}")),
+                spec::PromptForm::AfterReady => Value::String("after_ready".into()),
             },
             "send_strategy": match s.send_strategy {
                 spec::SendStrategy::Generic => "generic",
@@ -128,6 +129,7 @@ fn main() {
                 spec::CommandSyntax::Hyphen => "hyphen",
                 spec::CommandSyntax::Dollar => "dollar",
                 spec::CommandSyntax::PiSkill => "pi_skill",
+                spec::CommandSyntax::SkillFile => "skill_file",
                 spec::CommandSyntax::None => "none",
             },
             "process_names": s.process_names,
