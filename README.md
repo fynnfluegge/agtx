@@ -1,3 +1,10 @@
+> [!IMPORTANT]  
+> ⚠️ **I switched to native tmux with custom extensions and do not actively develop this project anymore** ⚠️  
+>
+> I came to the conclusion that less is more with regards to coding agent session handling. All what I need is plain tmux with some extensions to save and restore coding agent sessions.
+> I use tmux-resurrect and a custom extensions for this. If interested checkout my [tmux-config](https://github.com/fynnfluegge/dotfiles/tree/main/.config/tmux) and my
+> [claude-tmux-resurrect](https://github.com/fynnfluegge/dotfiles/blob/main/.config/tmux/CLAUDE-TMUX-RESURRECT.md) extension.
+
 <div align="center">
 
 [//]: <img src="https://github.com/user-attachments/assets/54ac039b-085e-490b-aacc-36c8e244e313" width="428" />
